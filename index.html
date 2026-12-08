@@ -40,6 +40,7 @@ textarea{width:100%;height:200px;font:12px monospace;background:var(--bg);color:
  <select id="day" title="Select date"></select>
  <button id="b1">⬆ 1912 Complaints</button>
  <button id="b2">⬆ PR Data</button>
+ <button id="bv">☰ View / Edit Data</button>
  <button id="bx" class="x">⬇ Download Excel</button>
  <button id="bs" title="Settings">⚙</button>
 </header>
@@ -52,6 +53,9 @@ textarea{width:100%;height:200px;font:12px monospace;background:var(--bg);color:
  <label>SLA (hours), used to decide "beyond time" for older slots<br><input type="number" id="sla" min="1" max="200" style="width:100px;margin-top:6px"></label>
  <div class="mu" style="margin-top:8px">For the latest slot, the real STS value (PENDING BEYOND / CLOSED BEYOND) is used.</div>
  <div class="row"><button class="p" id="sok">Save</button><button id="sdel" style="color:var(--bad)">Delete this day's report</button><button id="scx">Close</button></div></dialog>
+<dialog id="vd" style="width:min(1000px,96vw)"><div class="row" style="margin:0 0 8px"><h3 style="margin:0;flex:1">View &amp; edit data</h3><button id="vt1" class="p">1912 Complaints</button><button id="vt2">PR Data</button><button id="vx">Close</button></div>
+ <div class="row" style="margin:0 0 8px"><input id="vq" placeholder="Search complaint no / circle / indent no" style="flex:1;min-width:200px"><span class="mu" id="vc"></span></div>
+ <div class="mu" id="vh" style="margin-bottom:6px"></div><div class="sc" style="max-height:58vh;overflow:auto" id="vb"></div></dialog>
 <div id="toast"></div>
 <script>
 const $=s=>document.querySelector(s),H=36e5,DAY=864e5;
@@ -88,13 +92,15 @@ function load1912(R){const t=table(R,{z:['zone'],c:['circle'],r:['registrationda
  if(!rows.length)throw new Error('No transformer complaints found');const day=ds(mx);
  if(!LS.set('dt_r_'+day,{t:Date.now(),rows}))throw new Error('Could not save (storage full)');
  if(!S.days.includes(day)){S.days.push(day);S.days.sort();LS.set('dt_days',S.days)}S.day=day;S.slot=null;return rows.length+' complaints loaded. Report for '+fd(day)+' is ready (dates read as '+(DF==='dm'?'day/month':'month/day')+')'}
-function loadPR(R){const t=table(R,{k:['complaintno'],i:['indentno'],d:['indentcreateddate'],g:['gateoutstatus']},['k','i']),ix=t.ix,map={},ind={};let n=0,bad=0;DF='d' in ix?detectDF(t.rows.map(r=>r[ix.d])):null;
- for(const r of t.rows){const i=String(r[ix.i]||'').trim();if(!i)continue;const open=!('g' in ix&&/CLOS/i.test(r[ix.g])),dy=('d' in ix&&pdate(r[ix.d]))||0,dd=dy?d0(dy):0;
-  const e=ind[i]||(ind[i]=[dd,0]);if(open)e[1]=1;const cs=cands(r[ix.k]);if(!cs.length)bad++;
-  for(const c of cs){const o=map[c];if(!o)map[c]=[i,dd,open?1:0];else if(open)o[2]=1;}n++}
+function buildPR(rows){const map={},ind={};let n=0,bad=0;
+ for(const r of rows){const i=r.i;if(!i)continue;const open=!!r.o,dd=r.d?d0(r.d):0,e=ind[i]||(ind[i]=[dd,0]);if(open)e[1]=1;const cs=cands(r.k);if(!cs.length)bad++;
+  for(const c of cs){const o=map[c];if(!o)map[c]=[i,dd,open?1:0];else if(open)o[2]=1}n++}
  let pend=0,o24=0;const now=Date.now();for(const i in ind){if(!ind[i][1])continue;pend++;if(ind[i][0]&&now-ind[i][0]>DAY)o24++}
- S.pr={m:map,pend,o24,t:now};if(!LS.set('dt_pr',S.pr)){toast('PR data is large; it will last only for this session')}
- return n+' PR rows, '+Object.keys(map).length+' complaint match keys, '+bad+' rows without a valid complaint no.'}
+ return{m:map,pend,o24,t:now,rows,n,bad}}
+function loadPR(R){const t=table(R,{k:['complaintno'],i:['indentno'],d:['indentcreateddate'],g:['gateoutstatus']},['k','i']),ix=t.ix,rows=[];DF='d' in ix?detectDF(t.rows.map(r=>r[ix.d])):null;
+ for(const r of t.rows){const i=String(r[ix.i]||'').trim();if(!i)continue;rows.push({i,k:String(r[ix.k]==null?'':r[ix.k]).trim(),d:('d' in ix&&pdate(r[ix.d]))||0,o:('g' in ix&&/CLOS/i.test(r[ix.g]))?0:1})}
+ const p=buildPR(rows);S.pr=p;if(!LS.set('dt_pr',S.pr)){toast('PR data is large; it will last only for this session')}
+ return p.n+' PR rows, '+Object.keys(p.m).length+' complaint match keys, '+p.bad+' rows without a valid complaint no.'}
 function slots(D){const b=new Date(D+"T00:00:00").getTime();return [b-2*H,...[10,12,14,16,18,20,22].map(h=>b+h*H)]}
 const SL=["10 PM (prev)","10 AM","12 PM","2 PM","4 PM","6 PM","8 PM","10 PM"];
 
@@ -201,5 +207,30 @@ o.addEventListener('click',e=>{if(e.target.id==='rst'){try{localStorage.removeIt
 $('#bs').onclick=()=>{$('#sla').value=S.sla;$('#sd').showModal()};$('#scx').onclick=()=>$('#sd').close();
 $('#sok').onclick=()=>{S.sla=+$('#sla').value||24;LS.set('dt_sla',S.sla);$('#sd').close();render()};
 $('#sdel').onclick=()=>{if(!S.day||!confirm('Delete the report for '+fd(S.day)+'?'))return;try{localStorage.removeItem('dt_r_'+S.day)}catch(e){}S.days=S.days.filter(d=>d!==S.day);LS.set('dt_days',S.days);S.day=null;$('#sd').close();render()};
+/* ---------- view & edit data ---------- */
+let VT=1;const fdt=t=>t?new Date(t).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'–',STO=['PENDING WITHIN','PENDING BEYOND','CLOSED WITHIN','CLOSED BEYOND'];
+const opt=(a,v)=>a.map(o=>'<option'+(o===v?' selected':'')+'>'+o+'</option>').join('');
+function renderV(){const q=$('#vq').value.trim().toUpperCase(),b=$('#vb');let h='',n=0,tot=0;$('#vt1').className=VT===1?'p':'';$('#vt2').className=VT===2?'p':'';
+ if(VT===1){const rec=S.day&&LS.get('dt_r_'+S.day,null);$('#vh').textContent=rec?'Report day '+fd(S.day)+(S.zf?' · zone '+S.zf:' · all zones')+'. Change the status or complaint no; the report updates instantly.':'';
+  if(!rec){b.innerHTML='<div class="empty">No 1912 data yet</div>';$('#vc').textContent='';return}
+  h='<table><tr><th>Complaint No</th><th>Zone</th><th>Circle</th><th>Registered</th><th>Status</th></tr>';
+  rec.rows.forEach((c,i)=>{if(S.zf&&zn(c.z)!==S.zf)return;if(q&&!(c.k+' '+c.z+' '+c.c).toUpperCase().includes(q))return;tot++;if(n>=300)return;n++;
+   h+='<tr><td class="ed" contenteditable="true" data-v="k" data-i="'+i+'">'+esc(c.k)+'</td><td>'+esc(c.z)+'</td><td>'+esc(c.c)+'</td><td>'+fdt(c.reg)+'</td><td><select data-v="s" data-i="'+i+'">'+opt(STO,(/CLOSED/.test(c.s)?'CLOSED':'PENDING')+' '+(/BEYOND/.test(c.s)?'BEYOND':'WITHIN'))+'</select></td></tr>'});h+='</table>'}
+ else{const rows=S.pr&&S.pr.rows;$('#vh').textContent='Edit the complaint no of a PR, or mark the indent Open / Closed; the report updates instantly.';
+  if(!rows){b.innerHTML='<div class="empty">'+(S.pr?'Paste PR data again once to see the list here':'No PR data yet')+'</div>';$('#vc').textContent='';return}
+  h='<table><tr><th>Indent No</th><th>Complaint No</th><th>Created</th><th>Status</th></tr>';
+  rows.forEach((r,i)=>{if(q&&!(r.i+' '+r.k).toUpperCase().includes(q))return;tot++;if(n>=300)return;n++;
+   h+='<tr><td>'+esc(r.i)+'</td><td class="ed" contenteditable="true" data-v="k" data-i="'+i+'">'+esc(r.k)+'</td><td>'+fdt(r.d)+'</td><td><select data-v="s" data-i="'+i+'">'+opt(['Open','Closed'],r.o?'Open':'Closed')+'</select></td></tr>'});h+='</table>'}
+ b.innerHTML=h;$('#vc').textContent=(tot>n?'Showing first '+n+' of '+tot:tot+' rows')+' — narrow with search'}
+function vset(f,i,val){if(VT===1){const rec=LS.get('dt_r_'+S.day,null),c=rec&&rec.rows[i];if(!c)return;
+  if(f==='k'){const k=cands(val)[0];if(!k)return toast('Invalid complaint no');c.k=k}else{c.s=val;c.cl=/CLOSED/.test(val)?(c.cl||Date.now()):null}
+  if(!LS.set('dt_r_'+S.day,rec))toast('Could not save (storage full)')}
+ else{const r=S.pr&&S.pr.rows&&S.pr.rows[i];if(!r)return;if(f==='k')r.k=String(val).trim();else r.o=val==='Open'?1:0;S.pr=buildPR(S.pr.rows);LS.set('dt_pr',S.pr)}
+ render();renderV()}
+$('#bv').onclick=()=>{$('#vd').showModal();renderV()};$('#vx').onclick=()=>$('#vd').close();
+$('#vt1').onclick=()=>{VT=1;renderV()};$('#vt2').onclick=()=>{VT=2;renderV()};$('#vq').oninput=renderV;
+$('#vb').addEventListener('focusout',e=>{const t=e.target;if(t.dataset&&t.dataset.v==='k')vset('k',+t.dataset.i,t.textContent)});
+$('#vb').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.dataset&&e.target.dataset.v==='k'){e.preventDefault();e.target.blur()}});
+$('#vb').addEventListener('change',e=>{const t=e.target;if(t.dataset&&t.dataset.v==='s')vset('s',+t.dataset.i,t.value)});
 render();
 </script></body></html>
