@@ -63,12 +63,17 @@ let S={zf:LS.get('dt_zf',''),sel:-1,days:LS.get('dt_days',[]),day:null,slot:null
 function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',3500)}
 function tsv(t){const R=[];let r=[],c='',q=false;for(let i=0;i<t.length;i++){const ch=t[i];if(q){if(ch==='"'){if(t[i+1]==='"'){c+='"';i++}else q=false}else c+=ch}else if(ch==='"'&&c==='')q=true;else if(ch==='\t'){r.push(c);c=''}else if(ch==='\n'){r.push(c);R.push(r);r=[];c=''}else if(ch!=='\r')c+=ch}if(c!==''||r.length){r.push(c);R.push(r)}return R}
 function table(R,want,req){for(let i=0;i<Math.min(30,R.length);i++){const h=R[i].map(nz),ix={};for(const k in want){const j=h.findIndex(x=>want[k].includes(x));if(j>=0)ix[k]=j}if(req.every(k=>k in ix))return{rows:R.slice(i+1),ix}}throw new Error('Required columns not found: '+req.join(', '))}
+let DF=null;
+function detectDF(a){let ar=[];for(const v of a){const m=String(v==null?'':v).trim().match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})/);if(m)ar.push([+m[1],+m[2],+m[3]<100?2000+ +m[3]:+m[3]])}
+ if(!ar.length)return null;if(ar.some(x=>x[0]>12))return'dm';if(ar.some(x=>x[1]>12))return'md';
+ const mx=f=>Math.max(...ar.map(x=>f(x))),md=mx(x=>new Date(x[2],x[0]-1,x[1]).getTime()),dm=mx(x=>new Date(x[2],x[1]-1,x[0]).getTime()),lim=Date.now()+DAY,a1=md<=lim,a2=dm<=lim;
+ if(a1&&a2)return md>=dm?'md':'dm';return a2&&!a1?'dm':'md'}
 function pdate(v){if(v==null||v==='')return null;if(v instanceof Date)return v.getTime();let s=String(v).trim();
  if(/^\d{5}(\.\d+)?$/.test(s)){const d=new Date(Math.round((+s-25569)*DAY));return new Date(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate(),d.getUTCHours(),d.getUTCMinutes(),d.getUTCSeconds()).getTime()}
  let m=s.match(/^(\d{1,2})[-\/. ]([A-Za-z]{3})[a-z]*[-\/. ](\d{2,4})(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
  if(m){let y=+m[3];if(y<100)y+=2000;return new Date(y,MON[m[2].toLowerCase()],+m[1],+(m[4]||0),+(m[5]||0),+(m[6]||0)).getTime()}
  m=s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
- if(m){let y=+m[3],A=+m[1],B=+m[2];if(y<100)y+=2000;const mo=A>12?B:A,dy=A>12?A:B;return new Date(y,mo-1,dy,+(m[4]||0),+(m[5]||0),+(m[6]||0)).getTime()}
+ if(m){let y=+m[3],A=+m[1],B=+m[2];if(y<100)y+=2000;const dm=DF==='dm'||(DF!=='md'&&A>12),mo=dm?B:A,dy=dm?A:B;return new Date(y,mo-1,dy,+(m[4]||0),+(m[5]||0),+(m[6]||0)).getTime()}
  const d=Date.parse(s);return isNaN(d)?null:d}
 const d0=t=>{const d=new Date(t);return new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime()};
 const ds=t=>{const d=new Date(t),p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())};
@@ -77,13 +82,13 @@ const fd=k=>{const [y,m,d]=k.split('-');return d+'-'+Object.keys(MON)[+m-1][0].t
 function cands(s){let t=String(s||'').toUpperCase().replace(/PU/g,'').replace(/O/g,'0').replace(/[IL]/g,'1'),d=t.replace(/\D/g,''),o=[];
  if(d.length===10)o.push('0'+d);else if(d.length===11)o.push(d);else if(d.length>11)for(let i=0;i+11<=d.length;i++)o.push(d.slice(i,i+11));return o}
 /* ---------- paste / save ---------- */
-function load1912(R){const t=table(R,{z:['zone'],c:['circle'],r:['registrationdate','entrydate'],k:['complaintno'],s:['sts','complaintstatus'],u:['complaintsubtype','comsubtypename'],x:['closingdate']},['z','c','r','k','s']),ix=t.ix,rows=[];let mx=0;
+function load1912(R){const t=table(R,{z:['zone'],c:['circle'],r:['registrationdate','entrydate'],k:['complaintno'],s:['sts','complaintstatus'],u:['complaintsubtype','comsubtypename'],x:['closingdate']},['z','c','r','k','s']),ix=t.ix,rows=[];let mx=0;DF=detectDF(t.rows.map(r=>r[ix.r]));
  for(const r of t.rows){const k=cands(r[ix.k])[0];if(!k)continue;if('u' in ix&&!/^(DISTRIBUTION TRANSFORMER|DT)$/i.test(String(r[ix.u]).trim()))continue;
   const reg=pdate(r[ix.r]);if(reg==null)continue;mx=Math.max(mx,reg);rows.push({z:String(r[ix.z]).trim().toUpperCase(),c:String(r[ix.c]).trim().toUpperCase(),reg,cl:'x' in ix?pdate(r[ix.x]):null,s:String(r[ix.s]).toUpperCase(),k})}
  if(!rows.length)throw new Error('No transformer complaints found');const day=ds(mx);
  if(!LS.set('dt_r_'+day,{t:Date.now(),rows}))throw new Error('Could not save (storage full)');
- if(!S.days.includes(day)){S.days.push(day);S.days.sort();LS.set('dt_days',S.days)}S.day=day;S.slot=null;return rows.length+' complaints loaded. Report for '+fd(day)+' is ready'}
-function loadPR(R){const t=table(R,{k:['complaintno'],i:['indentno'],d:['indentcreateddate'],g:['gateoutstatus']},['k','i']),ix=t.ix,map={},ind={};let n=0,bad=0;
+ if(!S.days.includes(day)){S.days.push(day);S.days.sort();LS.set('dt_days',S.days)}S.day=day;S.slot=null;return rows.length+' complaints loaded. Report for '+fd(day)+' is ready (dates read as '+(DF==='dm'?'day/month':'month/day')+')'}
+function loadPR(R){const t=table(R,{k:['complaintno'],i:['indentno'],d:['indentcreateddate'],g:['gateoutstatus']},['k','i']),ix=t.ix,map={},ind={};let n=0,bad=0;DF='d' in ix?detectDF(t.rows.map(r=>r[ix.d])):null;
  for(const r of t.rows){const i=String(r[ix.i]||'').trim();if(!i)continue;const open=!('g' in ix&&/CLOS/i.test(r[ix.g])),dy=('d' in ix&&pdate(r[ix.d]))||0,dd=dy?d0(dy):0;
   const e=ind[i]||(ind[i]=[dd,0]);if(open)e[1]=1;const cs=cands(r[ix.k]);if(!cs.length)bad++;
   for(const c of cs){const o=map[c];if(!o)map[c]=[i,dd,open?1:0];else if(open)o[2]=1;}n++}
