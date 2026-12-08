@@ -109,16 +109,16 @@ const SL=["10 PM (prev)","10 AM","12 PM","2 PM","4 PM","6 PM","8 PM","10 PM"];
 
 const zn=z=>{z=String(z).toUpperCase().trim();return z.replace(/[\s\-_.]*\(?\d+\)?\s*$/,'').trim()||z},ca=a=>[a.prev,a.reg,a.prev+a.reg,a.cw,a.cbs,a.cb,a.pw,a.pb,a.prg,a.prp,a.tf,a.n10,a.prg],KEYS=['prev','reg','cw','cbs','cb','pw','pb','prg','prp','tf','n10','opr'],Z=()=>Object.fromEntries(KEYS.map(k=>[k,0])),BASE=['prev','reg','cw','cbs','cb','pw','pb','prg','opr','n10'];
 const fix=a=>{a.tf=a.prg;a.prp=Math.max(0,a.pw+a.pb-a.prg)};
-function calc(rec,T,actual,D,zf){const pr=(S.pr&&S.pr.m)||{},b=new Date(D+'T00:00:00').getTime(),cut=b-2*H,A={},st={open:0,prp:0,pb:0,opr:0,tf:0};
+function calc(rec,T,actual,D,zf,ext){const pr=(S.pr&&S.pr.m)||{},b=new Date(D+'T00:00:00').getTime(),cut=b-2*H,lim=ext?b+5*DAY:T,A={},st={open:0,prp:0,pb:0,opr:0,tf:0};
  for(const c of rec.rows){if(c.reg>T||(zf&&zn(c.z)!==zf))continue;
-  const pv=d0(c.reg)<b,closed=actual?/CLOSED/.test(c.s):!!(c.cl&&c.cl<=T);
-  if(pv&&(closed||(!c.cl&&/CLOSED/.test(c.s))))continue; // previous days: only STS pending ones
-  const bey=closed?/BEYOND/.test(c.s):(actual?/BEYOND/.test(c.s):(T-c.reg)/H>S.sla);
+  const isC=/CLOS|RESOLV/.test(c.s),pv=d0(c.reg)<b,closed=actual?(isC||!!(c.cl&&c.cl<=T)):!!(c.cl&&c.cl<=T);
+  if(pv&&(closed||(!c.cl&&isC)))continue; // previous days: only STS pending ones
+  const bey=closed?(/BEYOND/.test(c.s)||(!/WITHIN/.test(c.s)&&!!c.cl&&(c.cl-c.reg)/H>S.sla)):(actual?/BEYOND/.test(c.s):(T-c.reg)/H>S.sla);
   const z=zn(c.z),w=c.c.split(/\s+/),dn=(w.length>1?w.slice(1).join(' '):w[0])||'UNKNOWN',a=((A[z]=A[z]||{})[dn]=A[z][dn]||Z());
   pv?a.prev++:a.reg++;if(c.reg>=cut)a.n10++;
   if(closed){bey?a.cb++:a.cw++;continue}
   bey?a.pb++:a.pw++;st.open++;if(bey)st.pb++;const e=pr[c.k];
-  if(e&&e[1]<=T){a.tf++;a.prg++;st.tf++;if(e[2]){a.opr++;st.opr++}}else{a.prp++;st.prp++}}
+  if(e&&e[1]<=lim){a.tf++;a.prg++;st.tf++;if(e[2]){a.opr++;st.opr++}}else{a.prp++;st.prp++}}
  return{A,st}}
 const okey=()=>'dt_o_'+S.day+'_'+S.sel;
 function applyO(A){const O=LS.get(okey(),{});for(const z in A)for(const d in A[z]){const o=O[z+'|'+d];if(o){Object.assign(A[z][d],o);fix(A[z][d])}}}
@@ -131,16 +131,16 @@ function render(){const out=$('#out');
  const rec=S.day&&LS.get('dt_r_'+S.day,null);LAST=null;
  if(!rec){$('#pills').innerHTML='';out.innerHTML='<div class="card empty"><h2 style="justify-content:center">How to start</h2>1) Paste <b>PR Data</b> (once)<br>2) Paste <b>1912 Complaints</b>. The report is built automatically and saved day-wise.<br>Complaints of earlier dates in the paste are counted only if their STS is pending.</div>';return}
  const T=slots(S.day),valid=T.map((t,i)=>i>0&&t<=rec.t),last=valid.lastIndexOf(true),sel=S.slot!=null&&valid[S.slot]?S.slot:(last>0?last:-1);S.sel=sel;
- const act=i=>i===last&&rec.t-T[i]<=2*H;
+ const act=i=>i===last;
  $('#pills').innerHTML=['Latest'].concat(SL.slice(1)).map((n,i)=>{const on=(i===0&&sel===-1)||(i>0&&i===sel);return '<button class="'+(on?'on':'')+(i>0&&!valid[i]?' off':'')+'" data-i="'+(i?i:-1)+'">'+n+'</button>'}).join('');
  const allZ=[...new Set(rec.rows.map(r=>zn(r.z)))].sort();if(S.zf&&!allZ.includes(S.zf))S.zf='';
  $('#zf').innerHTML='<option value="">PUVVNL</option>'+allZ.map(z=>'<option'+(z===S.zf?' selected':'')+' value="'+esc(z)+'">'+esc(z)+'</option>').join('');
- const R=sel===-1?calc(rec,Infinity,true,S.day,S.zf):calc(rec,T[sel],act(sel),S.day,S.zf);const base={};for(const z in R.A)for(const d in R.A[z])base[z+'|'+d]=[R.A[z][d].prg,R.A[z][d].opr];applyO(R.A);
+ const R=sel===-1?calc(rec,Infinity,true,S.day,S.zf,1):calc(rec,T[sel],act(sel),S.day,S.zf,sel===last);const base={};for(const z in R.A)for(const d in R.A[z])base[z+'|'+d]=[R.A[z][d].prg,R.A[z][d].opr];applyO(R.A);
  const zs=Object.keys(R.A).sort(),tt=Z();zs.forEach(z=>{for(const d in R.A[z])for(const k of KEYS)tt[k]+=R.A[z][d][k]});
  const lbl=sel===-1?'Latest':SL[sel],pr=S.pr||{pend:0,o24:0},x=LS.get('dt_x_'+S.day,{});
  const PD=LS.get('dt_pd_'+S.day,{});const PO=LS.get('dt_po_'+S.day,{});let DD=0,DO=0;for(const k in PD)if(!S.zf||k.startsWith(S.zf+'|')){DD+=PD[k];DO+=PO[k]||0}
  const pv=new Date(T[0]),sl0='10 PM ('+String(pv.getDate()).padStart(2,'0')+'.'+String(pv.getMonth()+1).padStart(2,'0')+')',slotRows=[];
- SL.forEach((n,i)=>{const nm=i?n:sl0;if(i>0&&!valid[i]){slotRows.push([nm,'–','–','–','–','–']);return}const c=calc(rec,T[i],act(i),S.day,S.zf).st,e=i>0&&last>0?Math.round(DD*Math.pow(i/last,2)):0,eo=i>0&&last>0?Math.round(DO*Math.pow(i/last,2)):0,tf=Math.max(0,c.tf+e),pp=Math.max(0,c.prp-e);slotRows.push([nm,pp+tf,pp,c.pb,Math.max(0,c.opr+eo),tf])});
+ SL.forEach((n,i)=>{const nm=i?n:sl0;if(i>0&&!valid[i]){slotRows.push([nm,'–','–','–','–','–']);return}const c=calc(rec,T[i],act(i),S.day,S.zf,i===last).st,e=i>0&&last>0?Math.round(DD*Math.pow(i/last,2)):0,eo=i>0&&last>0?Math.round(DO*Math.pow(i/last,2)):0,tf=Math.max(0,c.tf+e),pp=Math.max(0,c.prp-e);slotRows.push([nm,pp+tf,pp,c.pb,Math.max(0,c.opr+eo),tf])});
  LAST={A:R.A,tt,zs,lbl,slotRows,pr,x,base};
  $('#sub').textContent=fd(S.day)+' · '+lbl+' · data '+new Date(rec.t).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})+(S.pr?'':' · no PR data');
  const ed=(z,d,f,v)=>'<td class="ed" contenteditable="true" inputmode="numeric" data-z="'+esc(z)+'" data-d="'+esc(d)+'" data-f="'+f+'">'+v+'</td>';
