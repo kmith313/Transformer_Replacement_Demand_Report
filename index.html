@@ -36,6 +36,7 @@ textarea{width:100%;height:200px;font:12px monospace;background:var(--bg);color:
 </style></head><body>
 <header>
  <h1>⚡ DT Complaint Report<small id="sub">Automatic report from 1912 + PR data</small></h1>
+ <span id="syb" style="font-size:12px;opacity:.85"></span>
  <select id="zf" title="Select zone"><option value="">PUVVNL</option></select>
  <select id="day" title="Select date"></select>
  <button id="b1">⬆ 1912 Complaints</button>
@@ -52,7 +53,9 @@ textarea{width:100%;height:200px;font:12px monospace;background:var(--bg);color:
 <dialog id="sd"><h3 style="margin:0 0 8px">Settings</h3>
  <label>SLA (hours), used to decide "beyond time" for older slots<br><input type="number" id="sla" min="1" max="200" style="width:100px;margin-top:6px"></label>
  <div class="mu" style="margin-top:8px">For the latest slot, the real STS value (PENDING BEYOND / CLOSED BEYOND) is used.</div>
- <div class="row"><button class="p" id="sok">Save</button><button id="sdel" style="color:var(--bad)">Delete this day's report</button><button id="scx">Close</button></div></dialog>
+ <div style="margin-top:12px"><label>Google Sheet sync link (Apps Script Web App URL)<br><input id="url" style="width:100%;margin-top:6px" placeholder="https://script.google.com/macros/s/.../exec"></label>
+ <div class="row"><button id="surl">Connect &amp; sync</button><button id="sdis">Disconnect</button><span class="mu" id="sst"></span></div></div>
+<div class="row"><button class="p" id="sok">Save</button><button id="sdel" style="color:var(--bad)">Delete this day's report</button><button id="scx">Close</button></div></dialog>
 <dialog id="vd" style="width:min(1000px,96vw)"><div class="row" style="margin:0 0 8px"><h3 style="margin:0;flex:1">View &amp; edit data</h3><button id="vt1" class="p">1912 Complaints</button><button id="vt2">PR Data</button><button id="vx">Close</button></div>
  <div class="row" style="margin:0 0 8px"><input id="vq" placeholder="Search complaint no / circle / indent no" style="flex:1;min-width:200px"><span class="mu" id="vc"></span></div>
  <div class="mu" id="vh" style="margin-bottom:6px"></div><div class="sc" style="max-height:58vh;overflow:auto" id="vb"></div></dialog>
@@ -151,7 +154,7 @@ function render(){const out=$('#out');
  +kpl(tt,pr,x).map(k=>k[4]?'<div class="k in"><span>'+k[0]+' (enter manually)</span><input type="number" min="0" data-x="'+k[4]+'" value="'+(k[1]??'')+'" placeholder="Enter"></div>':'<div class="k '+(k[3]||'')+'"><span>'+k[0]+'</span><b>'+k[1]+'</b></div>').join('')+'</div></div>'
  +'<div class="card"><h2>Zone / District wise report<span>'+lbl+' · click a blue cell to edit; related values adjust automatically <button class="sm" id="rst">Reset edits</button></span></h2><div class="sc"><table><tr><th>District</th><th>Previous days pending</th><th>Registered</th><th>Total</th><th>Closed within</th><th>Closed beyond status</th><th>Closed beyond</th><th>Pending within</th><th>Pending beyond</th><th>PR generated</th><th>PR pending</th><th>No. T/F damage</th><th>Not in 10pm report</th><th>Transformers damaged</th><th>Open PR</th></tr>'+dist+'</table></div></div>'
  +'<div class="card"><h2>Status through day<span>'+(S.zf||'PUVVNL')+'</span></h2><div class="sc"><table><tr><th>Report time</th><th>Open</th><th>PR creation pending</th><th>Beyond time</th><th>Open PR</th><th>No. T/F damage</th></tr>'+slotRows.map(r=>row(r)).join('')+'</table></div></div>'}
-function edit(z,d,f,txt){const a=LAST.A[z][d],v=Math.max(0,parseInt(txt,10)||0);if(v===a[f])return render();const n={...a};n[f]=v;
+async function edit(z,d,f,txt){if(SY.url)await pull(true);if(!LAST||!LAST.A[z]||!LAST.A[z][d])return;const a=LAST.A[z][d],v=Math.max(0,parseInt(txt,10)||0);if(v===a[f])return render();const n={...a};n[f]=v;
  if(f==='cw')n.pw=Math.max(0,a.pw+a.cw-v);if(f==='pw')n.cw=Math.max(0,a.cw+a.pw-v);if(f==='cb')n.pb=Math.max(0,a.pb+a.cb-v);if(f==='pb')n.cb=Math.max(0,a.cb+a.pb-v);
  if(f==='prg')n.opr=Math.max(0,a.opr+v-a.prg);if(f==='prg'||f==='opr'){const k=z+'|'+d,b=LAST.base[k]||[0,0],PD=LS.get('dt_pd_'+S.day,{}),PO=LS.get('dt_po_'+S.day,{});PD[k]=n.prg-b[0];PO[k]=n.opr-b[1];LS.set('dt_pd_'+S.day,PD);LS.set('dt_po_'+S.day,PO)}
  const O=LS.get(okey(),{}),o={};BASE.forEach(k=>o[k]=n[k]);O[z+'|'+d]=o;LS.set(okey(),O);render()}
@@ -203,10 +206,34 @@ const o=$('#out');
 o.addEventListener('focusout',e=>{const t=e.target;if(t.dataset&&t.dataset.f&&LAST)edit(t.dataset.z,t.dataset.d,t.dataset.f,t.textContent)});
 o.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.dataset&&e.target.dataset.f){e.preventDefault();e.target.blur()}});
 o.addEventListener('change',e=>{const t=e.target;if(t.dataset.x){const x=LS.get('dt_x_'+S.day,{});x[t.dataset.x]=t.value;LS.set('dt_x_'+S.day,x);render()}});
-o.addEventListener('click',e=>{if(e.target.id==='rst'){try{localStorage.removeItem(okey());localStorage.removeItem('dt_pd_'+S.day);localStorage.removeItem('dt_po_'+S.day)}catch(x){}render()}});
+o.addEventListener('click',e=>{if(e.target.id==='rst'){LS.del(okey());LS.del('dt_pd_'+S.day);LS.del('dt_po_'+S.day);render()}});
 $('#bs').onclick=()=>{$('#sla').value=S.sla;$('#sd').showModal()};$('#scx').onclick=()=>$('#sd').close();
 $('#sok').onclick=()=>{S.sla=+$('#sla').value||24;LS.set('dt_sla',S.sla);$('#sd').close();render()};
-$('#sdel').onclick=()=>{if(!S.day||!confirm('Delete the report for '+fd(S.day)+'?'))return;try{localStorage.removeItem('dt_r_'+S.day)}catch(e){}S.days=S.days.filter(d=>d!==S.day);LS.set('dt_days',S.days);S.day=null;$('#sd').close();render()};
+$('#sdel').onclick=()=>{if(!S.day||!confirm('Delete the report for '+fd(S.day)+'?'))return;LS.del('dt_r_'+S.day);S.days=S.days.filter(d=>d!==S.day);LS.set('dt_days',S.days);S.day=null;$('#sd').close();render()};
+/* ---------- Google Sheet sync ---------- */
+const SY={url:LS.get('dt_url',''),ts:LS.get('dt_ts',{}),q:{},timer:null,busy:false,iv:null},_set=LS.set,SK=k=>/^dt_(days$|r_|pr$|o_|pd_|po_|x_)/.test(k);
+const ind=m=>{$('#syb').textContent=m;$('#sst').textContent=m},hhmm=()=>new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+function mark(k){if(SK(k)&&SY.url){SY.ts[k]=Date.now();_set('dt_ts',SY.ts);SY.q[k]=1;clearTimeout(SY.timer);SY.timer=setTimeout(push,1200);ind('Saving…')}}
+LS.set=(k,v)=>{const ok=_set(k,v);mark(k);return ok};
+LS.del=k=>{try{localStorage.removeItem(k)}catch(e){}mark(k)};
+async function push(){const keys=Object.keys(SY.q);if(!keys.length||!SY.url)return;SY.q={};
+ try{const items=keys.map(k=>{let v=localStorage.getItem(k);v=v==null?null:JSON.parse(v);if(k==='dt_pr'&&v)v={rows:v.rows||[]};return{k,v,t:SY.ts[k]}});
+  const r=await fetch(SY.url,{method:'POST',body:JSON.stringify({action:'set',items})}).then(r=>r.json());if(!r.ok)throw new Error(r.error||'failed');ind('Synced '+hhmm())}
+ catch(e){keys.forEach(k=>SY.q[k]=1);ind('Sync error: '+e.message)}}
+async function pull(force){if(!SY.url||SY.busy)return;const ae=document.activeElement;if(!force&&ae&&ae.isContentEditable)return;SY.busy=true;
+ try{const m=await fetch(SY.url+'?action=meta').then(r=>r.json());if(!m.ok)throw new Error(m.error||'bad response');let ch=false;
+  for(const k in m.meta){if(m.meta[k]>(SY.ts[k]||0)&&!SY.q[k]){const r=await fetch(SY.url+'?action=get&k='+encodeURIComponent(k)).then(r=>r.json());
+   if(k==='dt_pr'&&r.v){const b=buildPR(r.v.rows);_set(k,b)}else if(r.v===null)localStorage.removeItem(k);else _set(k,r.v);SY.ts[k]=m.meta[k];ch=true}}
+  for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(SK(k)&&!(k in m.meta)&&!(SY.ts[k]>0)){SY.ts[k]=Date.now();SY.q[k]=1}}
+  _set('dt_ts',SY.ts);if(Object.keys(SY.q).length){clearTimeout(SY.timer);SY.timer=setTimeout(push,300)}
+  if(ch){S.days=LS.get('dt_days',[]);S.pr=LS.get('dt_pr',null);render();if($('#vd').open)renderV()}ind('Synced '+hhmm())}
+ catch(e){ind('Sync error: '+e.message)}finally{SY.busy=false}}
+function startSync(){clearInterval(SY.iv);if(SY.url){pull(true);SY.iv=setInterval(()=>pull(),30000)}else ind('')}
+$('#surl').onclick=()=>{const u=$('#url').value.trim();if(!/^https:\/\/script\.google\.com\/.+\/exec/.test(u)){$('#sst').textContent='Paste the Web App URL ending with /exec';return}SY.url=u;_set('dt_url',u);ind('Connecting…');startSync()};
+$('#sdis').onclick=()=>{SY.url='';_set('dt_url','');clearInterval(SY.iv);ind('Disconnected')};
+const _bs=$('#bs').onclick;$('#bs').onclick=()=>{$('#url').value=SY.url;_bs()};
+startSync();
+
 /* ---------- view & edit data ---------- */
 let VT=1;const fdt=t=>t?new Date(t).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'–',STO=['PENDING WITHIN','PENDING BEYOND','CLOSED WITHIN','CLOSED BEYOND'];
 const opt=(a,v)=>a.map(o=>'<option'+(o===v?' selected':'')+'>'+o+'</option>').join('');
@@ -222,7 +249,7 @@ function renderV(){const q=$('#vq').value.trim().toUpperCase(),b=$('#vb');let h=
   rows.forEach((r,i)=>{if(q&&!(r.i+' '+r.k).toUpperCase().includes(q))return;tot++;if(n>=300)return;n++;
    h+='<tr><td>'+esc(r.i)+'</td><td class="ed" contenteditable="true" data-v="k" data-i="'+i+'">'+esc(r.k)+'</td><td>'+fdt(r.d)+'</td><td><select data-v="s" data-i="'+i+'">'+opt(['Open','Closed'],r.o?'Open':'Closed')+'</select></td></tr>'});h+='</table>'}
  b.innerHTML=h;$('#vc').textContent=(tot>n?'Showing first '+n+' of '+tot:tot+' rows')+' — narrow with search'}
-function vset(f,i,val){if(VT===1){const rec=LS.get('dt_r_'+S.day,null),c=rec&&rec.rows[i];if(!c)return;
+async function vset(f,i,val){if(SY.url)await pull(true);if(VT===1){const rec=LS.get('dt_r_'+S.day,null),c=rec&&rec.rows[i];if(!c)return;
   if(f==='k'){const k=cands(val)[0];if(!k)return toast('Invalid complaint no');c.k=k}else{c.s=val;c.cl=/CLOSED/.test(val)?(c.cl||Date.now()):null}
   if(!LS.set('dt_r_'+S.day,rec))toast('Could not save (storage full)')}
  else{const r=S.pr&&S.pr.rows&&S.pr.rows[i];if(!r)return;if(f==='k')r.k=String(val).trim();else r.o=val==='Open'?1:0;S.pr=buildPR(S.pr.rows);LS.set('dt_pr',S.pr)}
